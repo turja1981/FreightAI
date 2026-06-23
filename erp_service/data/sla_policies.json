@@ -1,0 +1,104 @@
+[
+  {
+    "vendor_id": "vendor_acme",
+    "vendor_name": "Acme Logistics Ltd",
+    "contract_ref": "ACM-SLA-2024-001",
+    "policies": [
+      {
+        "category": "Physical Damage",
+        "clause": "Section 4.2 — Physical Damage Liability",
+        "text": "Acme Logistics Ltd accepts full liability for physical damage to goods occurring during transit and handling. Claims must be filed within 30 calendar days of confirmed delivery. Maximum liability is capped at 110% of declared invoice value per shipment, not to exceed $25,000 per incident.",
+        "max_claim_value": 25000.0,
+        "claim_window_days": 30,
+        "required_evidence": ["Photographic evidence of damage", "Signed bill of lading", "Delivery receipt with damage noted", "Original purchase order copy", "Commercial invoice"],
+        "exclusions": "Pre-existing damage noted at point of pickup is excluded. Acts of God and force majeure events are excluded."
+      },
+      {
+        "category": "Water Damage",
+        "clause": "Section 4.3 — Environmental and Moisture Damage",
+        "text": "Water and moisture damage is covered when caused by improper cargo handling, breached packaging, or exposure during transit. Coverage requires documentation of handling conditions at point of pickup and delivery. Exclusions apply for inherently moisture-sensitive goods shipped without manufacturer-specified moisture-proof packaging.",
+        "max_claim_value": 15000.0,
+        "claim_window_days": 14,
+        "required_evidence": ["Moisture/humidity report", "Photographic evidence", "Packaging compliance assessment", "Environmental condition log if available"],
+        "exclusions": "Goods shipped without appropriate moisture protection are excluded. Condensation damage in climate-controlled shipments requires additional proof."
+      },
+      {
+        "category": "Fragile Items",
+        "clause": "Section 4.5 — Fragile Goods Handling Protocol",
+        "text": "Items marked FRAGILE must be handled with specialized equipment per Acme's Fragile Goods Protocol (FGP-2024). Full coverage applies when FGP procedures were followed. Claims for improperly packaged fragile items are reduced by 30%.",
+        "max_claim_value": 20000.0,
+        "claim_window_days": 30,
+        "required_evidence": ["FGP compliance certificate", "Impact monitoring report", "Photographic evidence", "Original manufacturer packaging verification"],
+        "exclusions": "Items not compliant with FGP standards receive reduced coverage."
+      }
+    ]
+  },
+  {
+    "vendor_id": "vendor_beta",
+    "vendor_name": "Beta Freight Co",
+    "contract_ref": "BFC-SLA-2024-007",
+    "policies": [
+      {
+        "category": "Physical Damage",
+        "clause": "Section 3.1 — General Cargo Liability",
+        "text": "Beta Freight Co accepts liability for cargo damage caused by negligence, improper handling, or equipment failure during transit. Claims window is 21 calendar days from delivery confirmation. Maximum claim value is capped at $18,000 per incident. Beta reserves the right to inspect damaged goods before claim approval.",
+        "max_claim_value": 18000.0,
+        "claim_window_days": 21,
+        "required_evidence": ["Inspection report from certified assessor", "Original commercial invoice", "Signed proof of delivery with damage notation", "Photographic evidence from multiple angles"],
+        "exclusions": "Natural wear and tear is excluded. Inadequate packaging by shipper reduces claim by 40%."
+      },
+      {
+        "category": "Electronics",
+        "clause": "Section 3.4 — Electronic Equipment Handling",
+        "text": "Electronic equipment requires specialized handling per Beta's ESD (Electrostatic Discharge) and shock protection protocols. Shock, vibration, and static damage are covered only if items were shipped with approved anti-static packaging and impact-resistant outer containers. Claims for non-compliant electronic shipments may be reduced by 50%.",
+        "max_claim_value": 12000.0,
+        "claim_window_days": 21,
+        "required_evidence": ["ESD packaging compliance certificate", "Inspection photographs", "Shock indicator readings (if applicable)", "Equipment diagnostic report"],
+        "exclusions": "Electronics shipped without approved ESD packaging: 50% coverage reduction. Pre-existing damage excluded."
+      },
+      {
+        "category": "Appliances",
+        "clause": "Section 3.6 — Large Appliance Protocol",
+        "text": "Large appliances (refrigerators, washing machines, industrial equipment) must be transported upright and secured per Beta's Large Item Protocol. Cosmetic damage due to transit is covered up to $5,000. Functional damage is covered up to the full claim limit. White-glove delivery service provides extended coverage.",
+        "max_claim_value": 15000.0,
+        "claim_window_days": 21,
+        "required_evidence": ["Pre-delivery inspection report", "Post-delivery functional test results", "Photographic evidence", "Delivery manifest"],
+        "exclusions": "Cosmetic damage below 10% surface area not covered. Customer-installed damage excluded."
+      }
+    ]
+  },
+  {
+    "vendor_id": "vendor_gamma",
+    "vendor_name": "Gamma Supply Chain",
+    "contract_ref": "GSC-SLA-2024-015",
+    "policies": [
+      {
+        "category": "Physical Damage",
+        "clause": "Section 5.1 — Standard Damage Coverage",
+        "text": "Gamma Supply Chain provides standard cargo damage coverage up to $20,000 per shipment incident. Claims must be reported and formally submitted within 14 calendar days of delivery. All claims require a formal inspection report from a Gamma-certified or mutually agreed independent surveyor.",
+        "max_claim_value": 20000.0,
+        "claim_window_days": 14,
+        "required_evidence": ["Certified surveyor inspection report", "Commercial invoice", "Bill of lading", "Packing list with weights"],
+        "exclusions": "Claims filed after 14 days are not eligible. Inherent vice or quality issues excluded."
+      },
+      {
+        "category": "Furniture",
+        "clause": "Section 5.3 — Furniture and Large Items Coverage",
+        "text": "Furniture and large items are covered for structural damage and cosmetic damage exceeding 20% of visible surface area. Minimum eligible claim value is $500. Pre-existing damage noted at pickup is explicitly excluded. White-glove delivery service upgrades provide enhanced coverage up to $12,000 and waive the surface area threshold.",
+        "max_claim_value": 8000.0,
+        "claim_window_days": 14,
+        "required_evidence": ["Before/after delivery photographs", "Weight and dimension verification", "Delivery team supervisor signature", "Damage assessment form"],
+        "exclusions": "Cosmetic damage below 20% surface area not covered. Pre-existing damage excluded. Customer assembly damage excluded."
+      },
+      {
+        "category": "Hazardous Materials",
+        "clause": "Section 5.7 — Hazardous Materials (HAZMAT) Protocol",
+        "text": "HAZMAT shipments are covered under Gamma's specialized freight insurance rider. Claims for spillage, contamination, or container breach are handled on a case-by-case basis. All HAZMAT claims require environmental assessment. Coverage up to $10,000 for contained incidents; higher limits available with premium rider.",
+        "max_claim_value": 10000.0,
+        "claim_window_days": 7,
+        "required_evidence": ["Environmental assessment report", "HAZMAT incident report", "Chain of custody documentation", "Regulatory authority notification copies"],
+        "exclusions": "Improper HAZMAT labeling reduces coverage by 60%. Exceeds regulatory volume limits: excluded."
+      }
+    ]
+  }
+]
