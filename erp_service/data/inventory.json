@@ -1,0 +1,66 @@
+[
+  {
+    "sku": "ELEC-001",
+    "name": "Laptop Computer",
+    "category": "Electronics",
+    "quantity": 50,
+    "unit_value": 899.99,
+    "warehouse_location": "A-12",
+    "fragile": true
+  },
+  {
+    "sku": "ELEC-002",
+    "name": "27-inch Monitor",
+    "category": "Electronics",
+    "quantity": 30,
+    "unit_value": 349.99,
+    "warehouse_location": "A-13",
+    "fragile": true
+  },
+  {
+    "sku": "ELEC-003",
+    "name": "Microchip Set (box of 100)",
+    "category": "Electronics",
+    "quantity": 200,
+    "unit_value": 450.00,
+    "warehouse_location": "A-15",
+    "fragile": true
+  },
+  {
+    "sku": "APPL-001",
+    "name": "Refrigerator Unit",
+    "category": "Appliances",
+    "quantity": 10,
+    "unit_value": 1299.99,
+    "warehouse_location": "B-05",
+    "fragile": false
+  },
+  {
+    "sku": "APPL-002",
+    "name": "Industrial Washing Machine",
+    "category": "Appliances",
+    "quantity": 8,
+    "unit_value": 2100.00,
+    "warehouse_location": "B-07",
+    "fragile": false
+  },
+  {
+    "sku": "FURN-001",
+    "name": "Office Chair (ergonomic)",
+    "category": "Furniture",
+    "quantity": 100,
+    "unit_value": 249.99,
+    "warehouse_location": "C-22",
+    "fragile": false
+  },
+  {
+    "sku": "CHEM-001",
+    "name": "Industrial Solvent (20L drum)",
+    "category": "Chemicals",
+    "quantity": 25,
+    "unit_value": 180.00,
+    "warehouse_location": "D-01",
+    "fragile": false,
+    "hazmat": true
+  }
+]

@@ -31,6 +31,12 @@ class Settings(BaseSettings):
     genailab_api_key: str = "sk-placeholder"
     genailab_api_base: str = "https://genailab.tcs.in/"
 
+    # ── ERP Microservice ──────────────────────────────────────────────────────
+    # Separate ERP service running on port 8001
+    erp_service_url: str = "http://localhost:8001"
+    erp_service_user: str = "freightai-service"    # service-account username
+    erp_service_password: str = "secret"            # service-account password
+
     # ── Infrastructure ────────────────────────────────────────────────────────
     qdrant_host: str = "localhost"
     qdrant_port: int = 6333

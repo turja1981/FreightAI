@@ -9,5 +9,19 @@ services:
       - qdrant_storage:/qdrant/storage
     restart: unless-stopped
 
+# ── Notes on the two application services ────────────────────────────────────
+# FreightAI main app and ERP microservice are run directly with uvicorn
+# (not containerized) to keep the hackathon setup simple.
+#
+# Terminal 1 — Main FreightAI app (port 8000):
+#   uvicorn backend.main:app --reload --port 8000
+#
+# Terminal 2 — ERP microservice (port 8001):
+#   uvicorn erp_service.main:app --reload --port 8001
+#
+# The main app authenticates to the ERP service using the freightai-service
+# service account (ERP_SERVICE_USER / ERP_SERVICE_PASSWORD in .env).
+# ─────────────────────────────────────────────────────────────────────────────
+
 volumes:
   qdrant_storage:
