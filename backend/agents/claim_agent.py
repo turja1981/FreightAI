@@ -1,14 +1,10 @@
-"""ClaimAgent: Synthesizes all agent outputs into a structured claim using Claude Sonnet."""
+"""ClaimAgent: Claim synthesis via LiteLLM (Sonnet/GPT-4o/Gemini Pro/GenAI Lab)."""
 import json
 import uuid
 from datetime import datetime, timezone
 
-import anthropic
-
 from backend.agents.state import AuditEntry, ClaimOutput, FreightState
-from backend.config import settings
-
-SONNET = "claude-sonnet-4-6"
+from backend.core.llm import active_models, complete
 
 CLAIM_SYSTEM_PROMPT = """You are a freight claims manager AI. You will be given:
 1. Damage assessment (what was damaged, severity)
@@ -38,17 +34,13 @@ Return ONLY valid JSON, no markdown fences, no explanation."""
 
 
 def claim_agent(state: FreightState) -> dict:
-    client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
-
     assessment = state.get("damage_assessment")
     policy = state.get("policy_match")
     inventory = state.get("inventory_impact")
 
     if not all([assessment, policy, inventory]):
         missing = [k for k, v in [("damage", assessment), ("policy", policy), ("inventory", inventory)] if not v]
-        return {
-            "errors": state["errors"] + [f"ClaimAgent: missing {missing}"],
-        }
+        return {"errors": state["errors"] + [f"ClaimAgent: missing {missing}"]}
 
     user_message = (
         f"Damage Assessment:\n{assessment.model_dump_json(indent=2)}\n\n"
@@ -57,22 +49,21 @@ def claim_agent(state: FreightState) -> dict:
         "Generate the claim summary JSON."
     )
 
+    model_info = active_models()
     audit = AuditEntry(
         timestamp=datetime.now(timezone.utc).isoformat(),
         agent="ClaimAgent",
-        model_used=SONNET,
+        model_used=f"{model_info['provider']}/{model_info['heavy']}",
     )
 
     try:
-        response = client.messages.create(
-            model=SONNET,
-            max_tokens=1024,
+        raw, input_tokens, output_tokens = complete(
+            model_alias="heavy",
             system=CLAIM_SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": user_message}],
+            user_message=user_message,
         )
-        raw = response.content[0].text.strip()
-        audit.input_tokens = response.usage.input_tokens
-        audit.output_tokens = response.usage.output_tokens
+        audit.input_tokens = input_tokens
+        audit.output_tokens = output_tokens
 
         data = json.loads(raw)
         claim_id = f"CLM-{uuid.uuid4().hex[:8].upper()}"

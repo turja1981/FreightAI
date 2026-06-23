@@ -1,9 +1,18 @@
-"""Tests for InspectorAgent."""
+"""Tests for InspectorAgent — patches litellm.completion."""
 import json
 from unittest.mock import MagicMock, patch
 
 from backend.agents.inspector_agent import inspector_agent
 from backend.agents.state import initial_state
+
+
+def _mock_litellm(text: str):
+    """Return a mock litellm ModelResponse for the given text."""
+    response = MagicMock()
+    response.choices = [MagicMock()]
+    response.choices[0].message.content = text
+    response.usage = MagicMock(prompt_tokens=100, completion_tokens=200)
+    return response
 
 
 def test_inspector_agent_with_mock_llm():
@@ -17,12 +26,7 @@ def test_inspector_agent_with_mock_llm():
     })
     state = initial_state(job_id="test-001", vendor_id="vendor_acme")
 
-    mock_response = MagicMock()
-    mock_response.content = [MagicMock(text=damage_json)]
-    mock_response.usage = MagicMock(input_tokens=100, output_tokens=200)
-
-    with patch("backend.agents.inspector_agent.anthropic.Anthropic") as MockClient:
-        MockClient.return_value.messages.create.return_value = mock_response
+    with patch("backend.core.llm.litellm.completion", return_value=_mock_litellm(damage_json)):
         result = inspector_agent(state)
 
     assert "damage_assessment" in result
@@ -35,8 +39,7 @@ def test_inspector_agent_with_mock_llm():
 def test_inspector_agent_handles_llm_error():
     state = initial_state(job_id="test-002")
 
-    with patch("backend.agents.inspector_agent.anthropic.Anthropic") as MockClient:
-        MockClient.return_value.messages.create.side_effect = Exception("API timeout")
+    with patch("backend.core.llm.litellm.completion", side_effect=Exception("API timeout")):
         result = inspector_agent(state)
 
     assert "errors" in result
@@ -55,12 +58,7 @@ def test_inspector_handles_no_media():
         "po_number_hint": None,
     })
 
-    mock_response = MagicMock()
-    mock_response.content = [MagicMock(text=damage_json)]
-    mock_response.usage = MagicMock(input_tokens=50, output_tokens=100)
-
-    with patch("backend.agents.inspector_agent.anthropic.Anthropic") as MockClient:
-        MockClient.return_value.messages.create.return_value = mock_response
+    with patch("backend.core.llm.litellm.completion", return_value=_mock_litellm(damage_json)):
         result = inspector_agent(state)
 
     assert result.get("damage_assessment") is not None

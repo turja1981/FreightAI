@@ -1,8 +1,6 @@
 """Shared pytest fixtures for FreightAI tests."""
-import json
-import tempfile
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
@@ -98,12 +96,13 @@ def sample_state(
 
 
 @pytest.fixture
-def mock_anthropic_response():
-    """Factory that returns a mock Anthropic messages.create response."""
+def mock_litellm_response():
+    """Factory that returns a mock litellm ModelResponse."""
     def _make(text: str):
         mock = MagicMock()
-        mock.content = [MagicMock(text=text)]
-        mock.usage = MagicMock(input_tokens=100, output_tokens=200)
+        mock.choices = [MagicMock()]
+        mock.choices[0].message.content = text
+        mock.usage = MagicMock(prompt_tokens=100, completion_tokens=200)
         return mock
     return _make
 

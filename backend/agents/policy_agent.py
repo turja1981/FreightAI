@@ -1,14 +1,10 @@
-"""PolicyAgent: RAG-based SLA policy lookup using Claude Haiku (fast, text-only)."""
+"""PolicyAgent: RAG-based SLA policy lookup via LiteLLM (Haiku/GPT-4o-mini/Gemini Flash/GenAI Lab)."""
 import json
 from datetime import datetime, timezone
 
-import anthropic
-
 from backend.agents.state import AuditEntry, FreightState, PolicyMatch
-from backend.config import settings
+from backend.core.llm import active_models, complete
 from backend.rag.retriever import retrieve_policy_chunks
-
-HAIKU = "claude-haiku-4-5-20251001"
 
 POLICY_SYSTEM_PROMPT = """You are a freight claims policy analyst. You will be given:
 1. Damage assessment data (JSON)
@@ -31,17 +27,13 @@ Return ONLY valid JSON, no markdown fences, no explanation."""
 
 
 def policy_agent(state: FreightState) -> dict:
-    client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
     assessment = state.get("damage_assessment")
 
     if not assessment:
-        return {
-            "errors": state["errors"] + ["PolicyAgent: no damage_assessment in state"],
-        }
+        return {"errors": state["errors"] + ["PolicyAgent: no damage_assessment in state"]}
 
     vendor_id = state.get("vendor_id")
     query = f"{' '.join(assessment.damage_types)} {assessment.severity} damage"
-
     chunks = retrieve_policy_chunks(query, vendor_id, top_k=5)
     policy_context = "\n\n---\n\n".join(chunks) if chunks else "No SLA policy documents available."
 
@@ -52,25 +44,24 @@ def policy_agent(state: FreightState) -> dict:
         "Return the policy eligibility JSON."
     )
 
+    model_info = active_models()
     audit = AuditEntry(
         timestamp=datetime.now(timezone.utc).isoformat(),
         agent="PolicyAgent",
-        model_used=HAIKU,
+        model_used=f"{model_info['provider']}/{model_info['light']}",
     )
 
     try:
-        response = client.messages.create(
-            model=HAIKU,
-            max_tokens=1024,
+        raw, input_tokens, output_tokens = complete(
+            model_alias="light",
             system=POLICY_SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": user_message}],
+            user_message=user_message,
         )
-        raw = response.content[0].text.strip()
-        audit.input_tokens = response.usage.input_tokens
-        audit.output_tokens = response.usage.output_tokens
+        audit.input_tokens = input_tokens
+        audit.output_tokens = output_tokens
 
         data = json.loads(raw)
-        if "vendor_id" not in data or not data["vendor_id"]:
+        if not data.get("vendor_id"):
             data["vendor_id"] = vendor_id or "unknown"
 
         policy_match = PolicyMatch(**data)

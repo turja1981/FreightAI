@@ -1,18 +1,14 @@
-"""InventoryAgent: ERP impact assessment using Claude Haiku (text-only)."""
+"""InventoryAgent: ERP impact assessment via LiteLLM (Haiku/GPT-4o-mini/Gemini Flash/GenAI Lab)."""
 import json
 from datetime import datetime, timezone
 
-import anthropic
-
 from backend.agents.state import AuditEntry, FreightState, InventoryImpact
-from backend.config import settings
+from backend.core.llm import active_models, complete
 from backend.tools.erp_tool import (
     get_inventory_by_skus,
     query_purchase_orders,
     search_inventory_by_name,
 )
-
-HAIKU = "claude-haiku-4-5-20251001"
 
 INVENTORY_SYSTEM_PROMPT = """You are a warehouse inventory analyst. You will be given:
 1. Damage assessment data (JSON)
@@ -39,18 +35,14 @@ Return ONLY valid JSON, no markdown fences, no explanation."""
 
 
 def inventory_agent(state: FreightState) -> dict:
-    client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
     assessment = state.get("damage_assessment")
 
     if not assessment:
-        return {
-            "errors": state["errors"] + ["InventoryAgent: no damage_assessment in state"],
-        }
+        return {"errors": state["errors"] + ["InventoryAgent: no damage_assessment in state"]}
 
     vendor_id = state.get("vendor_id")
     pos = query_purchase_orders(vendor_id)
 
-    # Try SKU-based lookup first, fall back to keyword search
     affected_items = assessment.affected_items or []
     inventory = get_inventory_by_skus(affected_items)
     if not inventory:
@@ -64,22 +56,21 @@ def inventory_agent(state: FreightState) -> dict:
         "Return the inventory impact JSON."
     )
 
+    model_info = active_models()
     audit = AuditEntry(
         timestamp=datetime.now(timezone.utc).isoformat(),
         agent="InventoryAgent",
-        model_used=HAIKU,
+        model_used=f"{model_info['provider']}/{model_info['light']}",
     )
 
     try:
-        response = client.messages.create(
-            model=HAIKU,
-            max_tokens=1024,
+        raw, input_tokens, output_tokens = complete(
+            model_alias="light",
             system=INVENTORY_SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": user_message}],
+            user_message=user_message,
         )
-        raw = response.content[0].text.strip()
-        audit.input_tokens = response.usage.input_tokens
-        audit.output_tokens = response.usage.output_tokens
+        audit.input_tokens = input_tokens
+        audit.output_tokens = output_tokens
 
         data = json.loads(raw)
         impact = InventoryImpact(**data)

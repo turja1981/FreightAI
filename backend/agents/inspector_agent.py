@@ -1,15 +1,11 @@
-"""InspectorAgent: Multimodal damage analysis using Claude claude-sonnet-4-6 vision."""
+"""InspectorAgent: Multimodal damage analysis via LiteLLM (Sonnet/GPT-4o/Gemini/GenAI Lab Vision)."""
 import json
 from datetime import datetime, timezone
 
-import anthropic
-
 from backend.agents.state import AuditEntry, DamageAssessment, FreightState
-from backend.config import settings
+from backend.core.llm import active_models, complete_multimodal
 from backend.tools.audio_tool import transcribe_audio
 from backend.tools.vision_tool import extract_frames, image_file_to_b64
-
-SONNET = "claude-sonnet-4-6"
 
 INSPECTOR_SYSTEM_PROMPT = """You are a freight damage inspector AI. You will be given:
 1. Video frames (images) from a warehouse inspection video
@@ -35,53 +31,38 @@ Return ONLY valid JSON, no markdown fences, no explanation."""
 
 
 def inspector_agent(state: FreightState) -> dict:
-    client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
     frames_b64: list[str] = []
 
-    # Extract video frames
     if state.get("video_path"):
         frames_b64 = extract_frames(state["video_path"], max_frames=5)
 
-    # Fall back to still images
     if not frames_b64 and state.get("image_paths"):
         for path in state["image_paths"][:5]:
             frames_b64.append(image_file_to_b64(path))
 
-    # Transcribe audio
     transcript = transcribe_audio(state.get("audio_path"))
 
-    # Build multimodal message content
-    content: list[dict] = []
-    for b64 in frames_b64:
-        content.append({
-            "type": "image",
-            "source": {"type": "base64", "media_type": "image/jpeg", "data": b64},
-        })
+    text_prompt = (
+        f"Worker voiceover transcript:\n\"{transcript}\"\n\n"
+        "Analyze all frames and the transcript. Return the damage assessment JSON."
+    )
 
-    content.append({
-        "type": "text",
-        "text": (
-            f"Worker voiceover transcript:\n\"{transcript}\"\n\n"
-            "Analyze all frames and the transcript. Return the damage assessment JSON."
-        ),
-    })
-
+    model_info = active_models()
     audit = AuditEntry(
         timestamp=datetime.now(timezone.utc).isoformat(),
         agent="InspectorAgent",
-        model_used=SONNET,
+        model_used=f"{model_info['provider']}/{model_info['heavy']}",
     )
 
     try:
-        response = client.messages.create(
-            model=SONNET,
-            max_tokens=1024,
+        raw, input_tokens, output_tokens = complete_multimodal(
+            model_alias="heavy",
             system=INSPECTOR_SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": content}],
+            frames_b64=frames_b64,
+            text_prompt=text_prompt,
         )
-        raw = response.content[0].text.strip()
-        audit.input_tokens = response.usage.input_tokens
-        audit.output_tokens = response.usage.output_tokens
+        audit.input_tokens = input_tokens
+        audit.output_tokens = output_tokens
 
         data = json.loads(raw)
         assessment = DamageAssessment(**data)
