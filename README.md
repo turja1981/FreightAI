@@ -32,19 +32,26 @@ FreightAI automates the entire workflow in under 60 seconds. Upload a 15-second 
 │  LangGraph Agent Pipeline                                       │
 │  ┌─────────────────────────────────────────────────────────┐   │
 │  │ [1] InspectorAgent   claude-sonnet-4-6  VISION+AUDIO    │   │
-│  │ [2] PolicyAgent      claude-haiku-4-5   Qdrant RAG      │   │
-│  │ [3] InventoryAgent   claude-haiku-4-5   ERP HTTP/JSON   │   │
+│  │ [2] PolicyAgent      claude-haiku-4-5   ERP MCP tools   │   │
+│  │ [3] InventoryAgent   claude-haiku-4-5   ERP MCP tools   │   │
 │  │ [4] ClaimAgent       claude-sonnet-4-6  Synthesis       │   │
-│  │ [5] GovernanceAgent  NO LLM — PII scrub + ERP submit    │   │
+│  │ [5] GovernanceAgent  NO LLM — MCP submit + PII scrub    │   │
+│  └────────────────────────────┬────────────────────────────┘   │
+│                               │ MCP stdio (subprocess)          │
+│  ┌────────────────────────────▼────────────────────────────┐   │
+│  │ ERP MCP Server  (erp_service/mcp_server.py)             │   │
+│  │ 10 tools: submit_freight_claim, lookup_vendor_sla,      │   │
+│  │ check_claim_eligibility, list_purchase_orders,          │   │
+│  │ get_inventory_by_sku, search_inventory_by_name, +4 more │   │
 │  └─────────────────────────────────────────────────────────┘   │
 └──────────────────────────┬──────────────────────────────────────┘
-                           │ service-account JWT  →  :8001
+                           │ MCP → service-account JWT  →  :8001
 ┌──────────────────────────▼──────────────────────────────────────┐
 │  FreightAI ERP Microservice       port 8001  (FastAPI)          │
 │  - Separate JWT/RBAC (erp_admin, erp_manager, erp_viewer,      │
 │    erp_service roles)                                           │
 │  - GET/POST /api/inventory  /api/purchase-orders  /api/claims  │
-│  - Claims submitted automatically by GovernanceAgent           │
+│  - Claims submitted by GovernanceAgent via MCP protocol        │
 └──────────────────────────┬──────────────────────────────────────┘
                            │ /api/* → :8001
 ┌──────────────────────────▼──────────────────────────────────────┐
@@ -194,8 +201,8 @@ FreightAI's `GovernanceAgent` logs in as `freightai-service` (password in `.env`
 | Agent | Model | Input | Output |
 |---|---|---|---|
 | InspectorAgent | Sonnet (Vision) | Video frames (base64 JPEG) + audio transcript | `DamageAssessment` — severity, damage_types, confidence, affected_items |
-| PolicyAgent | Haiku (Text) | Top-5 Qdrant SLA chunks + DamageAssessment | `PolicyMatch` — eligible_for_claim, max_claim_value, sla_clause |
-| InventoryAgent | Haiku (Text) | ERP inventory + PO JSON + DamageAssessment | `InventoryImpact` — total_value, affected_skus, halt_risk |
+| PolicyAgent | Haiku (Text + MCP tools) | ERP MCP: `lookup_vendor_sla` + `check_claim_eligibility`; Qdrant RAG fallback | `PolicyMatch` — eligible_for_claim, max_claim_value, sla_clause |
+| InventoryAgent | Haiku (Text + MCP tools) | ERP MCP: `list_purchase_orders` + `get_inventory_by_sku`; ERP JSON fallback | `InventoryImpact` — total_value, affected_skus, halt_risk |
 | ClaimAgent | Sonnet (Text) | All 3 prior outputs | `ClaimOutput` — claim_id, alert_level, recommended_action, narrative |
 | GovernanceAgent | None | ClaimOutput | PII scrub + structlog audit + ERP submission |
 
@@ -210,8 +217,40 @@ FreightAI's `GovernanceAgent` logs in as `freightai-service` (password in `.env`
 | PII Detection | Regex: SSN, credit card, email, passport, phone |
 | PII Scrubbing | Applied to claim JSON before storage |
 | Audit Log | structlog JSON per claim: timestamp, tokens, PII found, vendor, severity |
-| ERP Submission | GovernanceAgent submits claim to ERP after compliance check |
+| MCP Integration | PolicyAgent + InventoryAgent call ERP tools via MCP tool-use loop; GovernanceAgent submits via `call_mcp_tool("submit_freight_claim")` |
+| ERP Submission | MCP primary → HTTP fallback; ERP service unreachable never blocks pipeline |
 | Secrets | All API keys in `.env` — never committed |
+
+---
+
+## ERP MCP Server
+
+The ERP microservice is exposed to AI agents via the [Model Context Protocol](https://modelcontextprotocol.io/) (MCP). This lets LangGraph agents call ERP operations as structured tools within the LLM's context rather than through raw HTTP calls.
+
+**10 tools across 4 domains:**
+
+| Domain | Tools | Used by |
+|---|---|---|
+| Claims | `submit_freight_claim`, `get_claim_by_id`, `list_erp_claims`, `update_claim_status` | GovernanceAgent |
+| SLA | `lookup_vendor_sla`, `search_sla_policies`, `check_claim_eligibility` | PolicyAgent |
+| Inventory | `get_inventory_by_sku`, `search_inventory_by_name`, `list_inventory` | InventoryAgent |
+| POs | `get_purchase_order`, `list_purchase_orders` | InventoryAgent |
+
+**How it works:**
+
+```
+PolicyAgent / InventoryAgent
+  │
+  ▼  run_mcp_tool_loop(messages, system_prompt)      [backend/mcp/erp_mcp.py]
+     │ spawns subprocess
+     ▼  python -m erp_service.mcp_server              [stdio transport]
+     │  LLM decides which tools to call
+     ▼  session.call_tool("lookup_vendor_sla", {...})
+     │  tool calls ERP :8001 API (auth'd as freightai-service)
+     ▼  result fed back to LLM → final JSON response
+```
+
+The MCP server falls back to local JSON files (`erp_service/data/`) when the ERP service is unreachable, so the pipeline always has data.
 
 ---
 
@@ -285,7 +324,7 @@ FreightAI/
 | 7 | Story Telling | Broken package → 5-step pipeline → claim with vendor accountability + ERP record |
 | 8 | Team Participation | CLAUDE.md enables any member to spin up all 4 services in < 15 min |
 | 9 | Enterprise AI (KPI) | Two dashboards: FreightAI (severity/alert charts) + ERP (claims-by-status charts) |
-| 10 | Optimal AI Usage | Sonnet for vision+synthesis, Haiku for text, no LLM for governance. LiteLLM switches provider with one env var |
+| 10 | Optimal AI Usage | Sonnet for vision+synthesis, Haiku with MCP tool-use for SLA/inventory lookup, no LLM for governance. LiteLLM switches provider with one env var |
 | 11 | Architecture Diagram | Mermaid flowchart in `docs/architecture.md`; ASCII diagram in CLAUDE.md |
 | 12 | Code Structure | `/agents`, `/tools`, `/rag`, `/api/routes`, `/erp_service`, `/erp_frontend` — clean separation |
 | 13 | Security & Compliance | Dual JWT systems (FreightAI + ERP), 7-role RBAC, PII regex scrub, structlog audit |

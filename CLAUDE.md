@@ -27,18 +27,23 @@ Zero-touch agentic freight claim system: warehouse worker uploads a 15-second da
 │  POST /api/process  │             │  GET  /api/purchase-orders      │
 │  GET  /api/claims   │             │  POST /api/claims               │
 │  GET  /api/audit    │             │  PATCH /api/claims/{id}/status  │
-└──────────┬──────────┘             └──────────────────────────────────┘
-           │  LangGraph StateGraph                        ▲
-           │                                             │ service-account JWT
-  ┌────────▼────────────────────────────────────────┐   │
-  │  [1] InspectorAgent   claude-sonnet-4-6 VISION  ├───┤  video frames + audio
-  │  [2] PolicyAgent      claude-haiku-4-5  TEXT    ├───┤  Qdrant RAG top-5 SLA
-  │  [3] InventoryAgent   claude-haiku-4-5  TEXT    ├───┤  ERP inventory + POs
-  │  [4] ClaimAgent       claude-sonnet-4-6 TEXT    ├───┤  synthesizes ClaimOutput
-  │  [5] GovernanceAgent  NO LLM — regex + logs     ├───┘  PII scrub → ERP submit
-  └─────────────────────────────────────────────────┘
-           │
-     Qdrant :6333  (Docker)
+└──────────┬──────────┘             └──────────┬──────────────────────┘
+           │  LangGraph StateGraph             │ MCP stdio + service-account JWT
+           │                                  │
+  ┌────────▼────────────────────────────────────────────────────────┐
+  │  [1] InspectorAgent   claude-sonnet-4-6  VISION                 │  video frames + audio
+  │  [2] PolicyAgent      claude-haiku-4-5   MCP→SLA tools          │  lookup_vendor_sla + check_eligibility
+  │  [3] InventoryAgent   claude-haiku-4-5   MCP→inventory/PO tools │  list_purchase_orders + get_inventory
+  │  [4] ClaimAgent       claude-sonnet-4-6  TEXT synthesis          │  ClaimOutput JSON
+  │  [5] GovernanceAgent  NO LLM — MCP submit + PII scrub           │  submit_freight_claim via MCP
+  └─────────────────────────────────────────────────────────────────┘
+           │                   │ stdio subprocess
+           │           ┌───────▼─────────────────────┐
+           │           │  ERP MCP Server              │  erp_service/mcp_server.py
+           │           │  10 tools: Claims, SLA,      │  transport: stdio (default)
+           │           │  Inventory, POs              │  or --sse on port 8002
+           │           └─────────────────────────────┘
+     Qdrant :6333  (Docker)    (RAG fallback for PolicyAgent)
 ```
 
 ---
@@ -124,8 +129,9 @@ cd erp_frontend && npm install && npm run dev
 | `backend/agents/state.py` | AI Engineer | `FreightState` TypedDict + 5 Pydantic output models |
 | `backend/agents/graph.py` | AI Engineer | LangGraph `StateGraph` — node wiring + conditional edge |
 | `backend/agents/inspector_agent.py` | AI Engineer | Claude Vision prompt; frame extraction via `vision_tool` |
-| `backend/agents/policy_agent.py` | AI Engineer | Qdrant RAG + Haiku prompt → `PolicyMatch` |
-| `backend/agents/inventory_agent.py` | AI Engineer | ERP HTTP/JSON + Haiku prompt → `InventoryImpact` |
+| `backend/agents/policy_agent.py` | AI Engineer | MCP tool loop (lookup_vendor_sla + check_claim_eligibility) → `PolicyMatch`; Qdrant RAG fallback |
+| `backend/agents/inventory_agent.py` | AI Engineer | MCP tool loop (list_purchase_orders + get_inventory_by_sku) → `InventoryImpact`; ERP JSON fallback |
+| `backend/mcp/erp_mcp.py` | AI Engineer | Async MCP client bridge: `run_mcp_tool_loop()` (LLM+tools) + `call_mcp_tool()` (direct) |
 | `backend/agents/claim_agent.py` | AI Engineer | Sonnet synthesis → `ClaimOutput` |
 | `backend/agents/governance_agent.py` | AI Engineer | PII scrub + structlog audit + ERP submission |
 | `backend/core/llm.py` | AI Engineer | LiteLLM wrapper: `complete()`, `complete_multimodal()`, provider routing |
@@ -148,8 +154,10 @@ cd erp_frontend && npm install && npm run dev
 | `erp_service/routes/inventory.py` | ERP Backend | GET inventory, search by name |
 | `erp_service/routes/purchase_orders.py` | ERP Backend | GET/PATCH POs |
 | `erp_service/routes/claims.py` | ERP Backend | POST/GET/PATCH ERP claims |
+| `erp_service/mcp_server.py` | ERP Backend | FastMCP server — 10 tools (Claims/SLA/Inventory/POs); stdio default, `--sse` for port 8002 |
 | `erp_service/data/inventory.json` | Data | 7 SKUs across Electronics, Appliances, Furniture, Chemicals |
 | `erp_service/data/purchase_orders.json` | Data | 3 POs from vendor_acme, vendor_beta, vendor_gamma |
+| `erp_service/data/sla_policies.json` | Data | SLA clauses for vendor_acme/beta/gamma (claim limits, evidence, exclusions) |
 
 ### FreightAI Frontend (port 3000)
 
@@ -183,12 +191,14 @@ cd erp_frontend && npm install && npm run dev
 
 ## Prompt Constants (Prompt Engineering)
 
-| Constant | File | Agent | Model |
-|---|---|---|---|
-| `INSPECTOR_SYSTEM_PROMPT` | `backend/agents/inspector_agent.py` | InspectorAgent | Sonnet (Vision) |
-| `POLICY_SYSTEM_PROMPT` | `backend/agents/policy_agent.py` | PolicyAgent | Haiku |
-| `INVENTORY_SYSTEM_PROMPT` | `backend/agents/inventory_agent.py` | InventoryAgent | Haiku |
-| `CLAIM_SYSTEM_PROMPT` | `backend/agents/claim_agent.py` | ClaimAgent | Sonnet |
+| Constant | File | Agent | Model | Notes |
+|---|---|---|---|---|
+| `INSPECTOR_SYSTEM_PROMPT` | `backend/agents/inspector_agent.py` | InspectorAgent | Sonnet (Vision) | multimodal frames |
+| `MCP_POLICY_PROMPT` | `backend/agents/policy_agent.py` | PolicyAgent (MCP) | Haiku | instructs tool use |
+| `POLICY_SYSTEM_PROMPT` | `backend/agents/policy_agent.py` | PolicyAgent (RAG fallback) | Haiku | Qdrant context |
+| `MCP_INVENTORY_PROMPT` | `backend/agents/inventory_agent.py` | InventoryAgent (MCP) | Haiku | instructs tool use |
+| `INVENTORY_SYSTEM_PROMPT` | `backend/agents/inventory_agent.py` | InventoryAgent (ERP fallback) | Haiku | ERP JSON context |
+| `CLAIM_SYSTEM_PROMPT` | `backend/agents/claim_agent.py` | ClaimAgent | Sonnet | synthesis |
 
 All prompts end with `Return ONLY valid JSON, no markdown fences` to enforce structured output. GovernanceAgent has no LLM prompt — deterministic rules only.
 
@@ -213,11 +223,51 @@ Key functions in `backend/core/llm.py`:
 
 ---
 
+## ERP MCP Server (`erp_service/mcp_server.py`)
+
+The ERP MCP server exposes 10 tools via the Model Context Protocol:
+
+| Domain | Tools |
+|---|---|
+| Claims | `submit_freight_claim`, `get_claim_by_id`, `list_erp_claims`, `update_claim_status` |
+| SLA | `lookup_vendor_sla`, `search_sla_policies`, `check_claim_eligibility` |
+| Inventory | `get_inventory_by_sku`, `search_inventory_by_name`, `list_inventory` |
+| POs | `get_purchase_order`, `list_purchase_orders` |
+
+**Transport:** Default = stdio (spawned as subprocess by agents). Run with `--sse` for HTTP SSE on port 8002.
+
+```bash
+# Test MCP server tools manually (SSE mode)
+python -m erp_service.mcp_server --sse
+# → MCP server on http://localhost:8002
+```
+
+**MCP client bridge** (`backend/mcp/erp_mcp.py`):
+
+| Function | Used by | Description |
+|---|---|---|
+| `run_mcp_tool_loop(messages, model_alias, system_prompt)` | PolicyAgent, InventoryAgent | Full LLM→tool→LLM loop; LLM decides which ERP tools to call |
+| `call_mcp_tool(tool_name, arguments)` | GovernanceAgent | Single direct tool call; no LLM involved |
+
+Both are sync wrappers that run async MCP client code in a `ThreadPoolExecutor`. Safe to call from LangGraph sync nodes within FastAPI async context.
+
+**Fallback chain:**
+```
+PolicyAgent:    MCP tool loop  →  Qdrant RAG + direct complete()
+InventoryAgent: MCP tool loop  →  direct ERP JSON + direct complete()
+GovernanceAgent: MCP submit    →  HTTP submit_claim_to_erp()
+```
+
+---
+
 ## ERP Service-Account Flow
 
 ```
 GovernanceAgent (compliance passed)
    │
+   ▼  call_mcp_tool("submit_freight_claim", payload)   ← MCP primary
+   │
+   MCP server spawns as stdio subprocess, calls:
    ▼  POST /api/auth/token  {username: "freightai-service", password: ...}
 ERP :8001  →  JWT (role: erp_service)
    │
@@ -228,7 +278,7 @@ ERP claims store  →  erp_status: "received"
 Admin/Manager reviews → Approve / Reject / Mark Paid
 ```
 
-The token is cached thread-safely in `backend/tools/erp_tool.py`. On 401, it auto-refreshes. If the ERP service is down, the pipeline logs a warning and continues — claims are stored locally in the main app.
+If MCP fails, falls back to `submit_claim_to_erp()` (direct HTTP). If both fail, pipeline logs a warning and continues — claims are stored locally in the main app. Token is cached thread-safely in `backend/tools/erp_tool.py`, auto-refreshes on 401.
 
 ---
 
@@ -261,6 +311,9 @@ The token is cached thread-safely in `backend/tools/erp_tool.py`. On 401, it aut
 | ERP claims not appearing | Check that GovernanceAgent ran (compliance_passed=True) and ERP service is on port 8001 |
 | LiteLLM `cffi` error | `pip install cffi --force-reinstall` |
 | ERP frontend 404 on `/api/*` | Confirm `erp_service` is running on port 8001 (`uvicorn erp_service.main:app --port 8001`) |
+| MCP `ModuleNotFoundError` | Run agents from repo root; `erp_service` package must be importable |
+| MCP subprocess hangs | Check `erp_service/mcp_server.py` has no syntax errors: `python -m erp_service.mcp_server --sse` |
+| Agent uses RAG/ERP fallback | MCP path failed silently; check logs for `MCP:` prefix in audit error field |
 
 ---
 
